@@ -26,6 +26,10 @@ eyedropper_cursor CURSOR "../bitmaps/windows/eyedropper.cur"
 #include "git_version.h"
 #include <Winver.h>
 
+#ifndef RESOURCE_BASE_VERSION
+    #define RESOURCE_BASE_VERSION 0, 0, 0
+#endif
+
 #ifdef _DEBUG
     #define AGI_RC_FLAG_DEBUG VS_FF_DEBUG
 #else

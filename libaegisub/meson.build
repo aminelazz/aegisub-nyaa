@@ -39,6 +39,7 @@ libaegisub_src = [
     'common/scuisei.cpp',
     'common/thesaurus.cpp',
     'common/unicode.cpp',
+    'common/utf_offset_map.cpp',
     'common/util.cpp',
     'common/vfr.cpp',
     'common/ycbcr_conv.cpp',

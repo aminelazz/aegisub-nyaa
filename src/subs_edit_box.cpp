@@ -69,6 +69,7 @@
 #include <wx/bmpbuttn.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/dcbuffer.h>
 #include <wx/fontenum.h>
 #include <wx/radiobut.h>
@@ -314,6 +315,14 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 	sourceline_box->Bind(wxEVT_CHECKBOX, &SubsEditBox::OnSourceLineChanged, this);
 	middle_right_sizer->Add(sourceline_box, wxSizerFlags().Expand());
 
+	direction_choice = new wxChoice(this, wxID_ANY);
+	direction_choice->Append(_("Auto"));
+	direction_choice->Append(_("LTR"));
+	direction_choice->Append(_("RTL"));
+	direction_choice->SetToolTip(_("Text direction for the edit box (Auto, LTR, RTL). Shortcuts: Ctrl+Right Shift (RTL), Ctrl+Left Shift (LTR)"));
+	direction_choice->Bind(wxEVT_CHOICE, &SubsEditBox::OnDirectionChoice, this);
+	middle_right_sizer->Add(direction_choice, wxSizerFlags().Center().Border(wxLEFT, 5));
+
 	// Main sizer
 	wxSizer *main_sizer = new wxBoxSizer(wxVERTICAL);
 	main_sizer->Add(top_sizer,0,wxEXPAND | wxALL,3);
@@ -348,8 +357,9 @@ SubsEditBox::SubsEditBox(wxWindow *parent, agi::Context *context)
 
 	SetSizerAndFit(main_sizer);
 
-	edit_ctrl->Bind(wxEVT_STC_MODIFIED, &SubsEditBox::OnChange, this);
-	edit_ctrl->SetModEventMask(wxSTC_MOD_INSERTTEXT | wxSTC_MOD_DELETETEXT | wxSTC_STARTACTION);
+	edit_ctrl->Bind(EVT_SUBS_TEXT_CHANGED, &SubsEditBox::OnChange, this);
+	edit_ctrl->Bind(EVT_SUBS_DIRECTION_CHANGED, [this](wxCommandEvent&) { SyncDirectionChoice(); });
+	SyncDirectionChoice();
 
 	Bind(wxEVT_TEXT, &SubsEditBox::OnLayerEnter, this, layer->GetId());
 	Bind(wxEVT_SPINCTRL, &SubsEditBox::OnLayerEnter, this, layer->GetId());
@@ -572,9 +582,21 @@ void SubsEditBox::OnKeyDown(wxKeyEvent &event) {
 	hotkey::check("Subtitle Edit Box", c, event);
 }
 
-void SubsEditBox::OnChange(wxStyledTextEvent &event) {
-	if (line && edit_ctrl->GetTextRaw().data() != line->Text.get()) {
-		if (event.GetModificationType() & wxSTC_STARTACTION)
+void SubsEditBox::OnDirectionChoice(wxCommandEvent&) {
+	const int sel = direction_choice->GetSelection();
+	if (sel >= 0 && sel <= 2)
+		edit_ctrl->SetTextDirection(static_cast<agi::TextDirection>(sel), true);
+	edit_ctrl->SetFocus();
+}
+
+void SubsEditBox::SyncDirectionChoice() {
+	if (direction_choice && edit_ctrl)
+		direction_choice->SetSelection(static_cast<int>(edit_ctrl->GetTextDirection()));
+}
+
+void SubsEditBox::OnChange(wxCommandEvent &event) {
+	if (line && edit_ctrl->GetTextUtf8() != line->Text.get()) {
+		if (event.GetInt() != 0)
 			commit_id = -1;
 		CommitText(_("modify text"));
 		UpdateCharacterCount(line->Text);
@@ -610,11 +632,11 @@ void SubsEditBox::SetSelectedRows(T AssDialogueBase::*field, wxString const& val
 }
 
 void SubsEditBox::CommitText(wxString const& desc) {
-	auto data = edit_ctrl->GetTextRaw();
+	std::string data = edit_ctrl->GetTextUtf8();
 	// A mask written over with nothing is a mask thrown away. Setting the text of every row of it
 	// would leave the whole mask behind as that many empty lines; one is what was asked for.
-	if (data.length() == 0 && DiscardImageMask(desc)) return;
-	SetSelectedRows(&AssDialogue::Text, boost::flyweight<std::string>(data.data(), data.length()), desc, AssFile::COMMIT_DIAG_TEXT, true);
+	if (data.empty() && DiscardImageMask(desc)) return;
+	SetSelectedRows(&AssDialogue::Text, boost::flyweight<std::string>(std::move(data)), desc, AssFile::COMMIT_DIAG_TEXT, true);
 }
 
 bool SubsEditBox::DiscardImageMask(wxString const& desc) {

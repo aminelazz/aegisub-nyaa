@@ -16,16 +16,21 @@
 
 #include "text_selection_controller.h"
 
-#include <wx/stc/stc.h>
+#include "subs_edit_ctrl.h"
 
-void TextSelectionController::SetControl(wxStyledTextCtrl *ctrl) {
+#include <algorithm>
+
+void TextSelectionController::SetControl(SubsTextEditCtrl *ctrl) {
+	if (this->ctrl)
+		this->ctrl->Unbind(EVT_SUBS_SELECTION_CHANGED, &TextSelectionController::UpdateUI, this);
 	this->ctrl = ctrl;
 	if (ctrl)
-		ctrl->Bind(wxEVT_STC_UPDATEUI, &TextSelectionController::UpdateUI, this);
+		ctrl->Bind(EVT_SUBS_SELECTION_CHANGED, &TextSelectionController::UpdateUI, this);
 }
 
 TextSelectionController::~TextSelectionController() {
-	if (ctrl) ctrl->Unbind(wxEVT_STC_UPDATEUI, &TextSelectionController::UpdateUI, this);
+	if (ctrl)
+		ctrl->Unbind(EVT_SUBS_SELECTION_CHANGED, &TextSelectionController::UpdateUI, this);
 }
 
 #define GET(var, new_value) do { \
@@ -36,55 +41,45 @@ TextSelectionController::~TextSelectionController() {
 	}                         \
 } while(false)
 
-#define SET(var, new_value, Setter) do { \
-	if (var != new_value) {              \
-		var = new_value;                 \
-		if (ctrl) ctrl->Setter(var);     \
-	}                                    \
-} while (false)
-
-void TextSelectionController::UpdateUI(wxStyledTextEvent &evt) {
-	if (changing) return;
+void TextSelectionController::UpdateUI(wxCommandEvent&) {
+	if (changing || !ctrl) return;
 
 	bool changed = false;
-	GET(insertion_point, ctrl->GetInsertionPoint());
-	if (evt.GetUpdated() & wxSTC_UPDATE_SELECTION) {
-		GET(selection_start, ctrl->GetSelectionStart());
-		GET(selection_end, ctrl->GetSelectionEnd());
-	}
-	else {
-		GET(selection_start, insertion_point);
-		GET(selection_end, insertion_point);
-	}
+	GET(insertion_point, ctrl->GetUtf8InsertionPoint());
+	GET(selection_start, ctrl->GetUtf8SelectionStart());
+	GET(selection_end, ctrl->GetUtf8SelectionEnd());
 	if (changed) AnnounceSelectionChanged();
 }
 
 void TextSelectionController::SetInsertionPoint(int position) {
 	changing = true;
-	SET(insertion_point, position, SetInsertionPoint);
+	if (selection_start != selection_end && (position == selection_start || position == selection_end)) {
+		// Preserve active selection (e.g., DialogSpellChecker::SetWord calls SetSelection then SetInsertionPoint).
+		insertion_point = position;
+	}
+	else {
+		selection_start = position;
+		selection_end = position;
+		insertion_point = position;
+		if (ctrl) ctrl->SetUtf8InsertionPoint(position);
+	}
 	changing = false;
 	AnnounceSelectionChanged();
 }
 
 void TextSelectionController::SetSelection(int start, int end) {
 	changing = true;
-	SET(selection_start, start, SetSelectionStart);
-	SET(selection_end, end, SetSelectionEnd);
+	selection_start = std::min(start, end);
+	selection_end = std::max(start, end);
+	insertion_point = end;
+	if (ctrl) ctrl->SetUtf8Selection(start, end);
 	changing = false;
 	AnnounceSelectionChanged();
 }
 
-
 void TextSelectionController::CommitStagedChanges() {
 	if (has_staged_selection) {
-		if (staged_selection_start <= staged_selection_end) {
-			SetSelection(staged_selection_start, staged_selection_end);
-		} else {
-			// commit some crimes to get this to work in all cases
-			SetInsertionPoint(staged_selection_end == 0 ? staged_selection_start : 0);
-			SetSelection(staged_selection_start, staged_selection_start);
-			SetInsertionPoint(staged_selection_end);
-		}
+		SetSelection(staged_selection_start, staged_selection_end);
 		has_staged_selection = false;
 	}
 }

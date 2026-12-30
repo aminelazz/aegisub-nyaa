@@ -16,8 +16,8 @@
 
 #include <libaegisub/signal.h>
 
-class wxStyledTextCtrl;
-class wxStyledTextEvent;
+class SubsTextEditCtrl;
+class wxCommandEvent;
 
 class TextSelectionController {
 	int selection_start = 0;
@@ -29,9 +29,9 @@ class TextSelectionController {
 	int staged_selection_end = 0;
 	bool has_staged_selection = false;
 
-	wxStyledTextCtrl *ctrl = nullptr;
+	SubsTextEditCtrl *ctrl = nullptr;
 
-	void UpdateUI(wxStyledTextEvent &evt);
+	void UpdateUI(wxCommandEvent &evt);
 
 	agi::signal::Signal<> AnnounceSelectionChanged;
 
@@ -56,8 +56,8 @@ public:
 	int GetStagedSelectionEnd() const { return has_staged_selection ? staged_selection_end : selection_end; }
 	int GetStagedInsertionPoint() const { return has_staged_selection ? staged_selection_end : insertion_point; }
 
-	void SetControl(wxStyledTextCtrl *ctrl);
-	wxStyledTextCtrl* GetControl() const { return ctrl; }
+	void SetControl(SubsTextEditCtrl *ctrl);
+	SubsTextEditCtrl* GetControl() const { return ctrl; }
 	~TextSelectionController();
 
 	DEFINE_SIGNAL_ADDERS(AnnounceSelectionChanged, AddSelectionListener)

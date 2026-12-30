@@ -51,6 +51,7 @@
 #include "project.h"
 #include "selection_controller.h"
 #include "subs_controller.h"
+#include "subs_edit_ctrl.h"
 #include "text_selection_controller.h"
 #include "video_controller.h"
 #include "video_display.h"
@@ -74,7 +75,6 @@
 #include <wx/clipbrd.h>
 #include <wx/log.h>
 #include <wx/msgdlg.h>
-#include <wx/stc/stc.h>
 
 using namespace agi::lua;
 using namespace Automation4;
@@ -384,7 +384,8 @@ namespace {
 
 	int is_editbox_active(lua_State *L)
 	{
-		push_value(L, get_context(L)->textSelectionController->GetControl()->GetSTCFocus());
+		auto *ctrl = get_context(L)->textSelectionController->GetControl();
+		push_value(L, ctrl && ctrl->HasEditorFocus());
 		return 1;
 	}
 

@@ -1,0 +1,191 @@
+name: Release Windows RTL
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Windows x64 RTL Portable
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Extract tag version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+            TAG_VERSION="${RAW_TAG#v}"
+          else
+            TAG_VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          ZIP_NAME="Aegisub-RTL-v${TAG_VERSION}-windows-x64.zip"
+          echo "TAG_VERSION=${TAG_VERSION}" >> "${GITHUB_ENV}"
+          echo "ZIP_NAME=${ZIP_NAME}" >> "${GITHUB_ENV}"
+
+      - name: Initialize MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Add Git usr/bin to PATH (for sed / LuaJIT)
+        shell: pwsh
+        run: |
+          'C:\Program Files\Git\usr\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install Meson and Ninja
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip setuptools
+          pip install meson ninja
+
+      - name: Setup Rust for scuisei
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.93.0'
+
+      - name: Install gettext for translations
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gettextRoot = Join-Path $env:RUNNER_TEMP 'gettext'
+          $gettextZip = Join-Path $env:RUNNER_TEMP 'gettext.zip'
+          Invoke-WebRequest -Uri 'https://github.com/mlocati/gettext-iconv-windows/releases/download/v1.0-v1.18-r3/gettext1.0-iconv1.18-static-64.zip' -OutFile $gettextZip -UseBasicParsing
+          Expand-Archive -LiteralPath $gettextZip -DestinationPath $gettextRoot -Force
+          (Join-Path $gettextRoot 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Cache Meson subproject packagecache
+        uses: actions/cache@v4
+        with:
+          path: subprojects/packagecache
+          key: ${{ runner.os }}-meson-packagecache-${{ hashFiles('subprojects/*.wrap') }}
+          restore-keys: |
+            ${{ runner.os }}-meson-packagecache-
+
+      - name: Configure with Meson
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $prefix = Join-Path $PWD 'portable'
+          $mesonArgs = @(
+            "--prefix=$prefix",
+            '-Ddefault_library=static',
+            '--buildtype=release',
+            '-Dtests=true',
+            '--force-fallback-for=zlib,harfbuzz,freetype2,fribidi,libpng',
+            '-Dfallback_nasm=true',
+            '-Dfreetype2:harfbuzz=disabled',
+            '-Dharfbuzz:freetype=disabled',
+            '-Dharfbuzz:cairo=disabled',
+            '-Dharfbuzz:glib=disabled',
+            '-Dharfbuzz:gobject=disabled',
+            '-Dharfbuzz:tests=disabled',
+            '-Dharfbuzz:docs=disabled',
+            '-Dfribidi:tests=false',
+            '-Dfribidi:docs=false',
+            '-Dlibass:fontconfig=disabled'
+          )
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $mesonArgs += '-Dofficial_release=true'
+          }
+          meson setup build @mesonArgs
+          if ($LASTEXITCODE -ne 0) { throw "meson setup failed with exit code $LASTEXITCODE" }
+
+      - name: Build aegisub.exe, unit tests, and translations
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          meson compile -C build ./aegisub:executable gtest-main
+          if ($LASTEXITCODE -ne 0) { throw "meson compile failed with exit code $LASTEXITCODE" }
+          meson compile -C build aegisub-gmo
+          if ($LASTEXITCODE -ne 0) { throw "meson compile aegisub-gmo failed with exit code $LASTEXITCODE" }
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build\tests\gtest-main.exe --gtest_filter="*lagi_utf_offset_map*:*lagi_syntax*:*lagi_word_split*:*lagi_character_count*:*dialogue_lexer*"
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed with exit code $LASTEXITCODE" }
+
+      - name: Package portable Windows ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          meson install -C build --no-rebuild
+          if ($LASTEXITCODE -ne 0) { throw "meson install failed with exit code $LASTEXITCODE" }
+
+          $prefix = Join-Path $PWD 'portable'
+          $stage = Join-Path $PWD 'aegisub-portable'
+          Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+          $exeSrc = Join-Path $prefix 'bin\aegisub.exe'
+          if (-not (Test-Path -LiteralPath $exeSrc)) { throw "Missing built executable: $exeSrc" }
+          Copy-Item -LiteralPath $exeSrc -Destination (Join-Path $stage 'aegisub.exe') -Force
+
+          Copy-Item -LiteralPath 'packages\win_installer\portable\config.json' -Destination (Join-Path $stage 'config.json') -Force
+
+          $autoSrc = Join-Path $prefix 'share\aegisub\automation'
+          if (Test-Path -LiteralPath $autoSrc) {
+            Copy-Item -LiteralPath $autoSrc -Destination (Join-Path $stage 'automation') -Recurse -Force
+          }
+
+          $localeSrc = Join-Path $prefix 'share\locale'
+          if (Test-Path -LiteralPath $localeSrc) {
+            Copy-Item -LiteralPath $localeSrc -Destination (Join-Path $stage 'locale') -Recurse -Force
+          }
+
+          $dictDir = Join-Path $stage 'dictionaries'
+          New-Item -ItemType Directory -Path $dictDir -Force | Out-Null
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/TypesettingTools/Aegisub-dictionaries/master/dicts/en_US.aff' -OutFile (Join-Path $dictDir 'en_US.aff') -UseBasicParsing
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/TypesettingTools/Aegisub-dictionaries/master/dicts/en_US.dic' -OutFile (Join-Path $dictDir 'en_US.dic') -UseBasicParsing
+
+          $crtDir = Join-Path $stage 'Microsoft.CRT'
+          New-Item -ItemType Directory -Path $crtDir -Force | Out-Null
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/VC_redist.x64.exe' -OutFile (Join-Path $crtDir 'VC_redist.x64.exe') -UseBasicParsing
+
+          $zipPath = Join-Path $PWD $env:ZIP_NAME
+          Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            7z a -tzip $zipPath aegisub-portable\
+            if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+          } else {
+            Compress-Archive -Path $stage -DestinationPath $zipPath -Force
+          }
+
+          if (-not (Test-Path -LiteralPath $zipPath) -or (Get-Item -LiteralPath $zipPath).Length -eq 0) {
+            throw "Portable ZIP was not created or is empty: $zipPath"
+          }
+
+      - name: Upload portable ZIP workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aegisub-RTL-v${{ env.TAG_VERSION }}-windows-x64
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+      - name: Publish to GitHub Releases
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Aegisub RTL v${{ env.TAG_VERSION }}
+          generate_release_notes: true
+          files: ${{ env.ZIP_NAME }}

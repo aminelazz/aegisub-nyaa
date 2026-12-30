@@ -47,11 +47,10 @@ class SubsTextEditCtrl;
 class TimeEdit;
 class wxButton;
 class wxCheckBox;
+class wxChoice;
 class wxRadioButton;
 class wxSizer;
 class wxSpinCtrl;
-class wxStyledTextCtrl;
-class wxStyledTextEvent;
 class wxTextCtrl;
 struct AssDialogueBase;
 
@@ -98,6 +97,7 @@ class SubsEditBox final : public wxPanel {
 	wxTextCtrl *char_count;
 	wxCheckBox *split_box;
 	wxCheckBox *sourceline_box;
+	wxChoice *direction_choice;
 
 	wxSizer *top_sizer;
 	wxSizer *middle_right_sizer;
@@ -141,8 +141,10 @@ class SubsEditBox final : public wxPanel {
 	wxComboBox *MakeComboBox(wxString const& initial_text, int style, void (SubsEditBox::*handler)(wxCommandEvent&), wxString const& tooltip);
 	wxRadioButton *MakeRadio(wxString const& text, bool start, wxString const& tooltip);
 
-	void OnChange(wxStyledTextEvent &event);
+	void OnChange(wxCommandEvent &event);
 	void OnKeyDown(wxKeyEvent &event);
+	void OnDirectionChoice(wxCommandEvent &event);
+	void SyncDirectionChoice();
 
 	void OnActiveLineChanged(AssDialogue *new_line);
 	void OnSelectedSetChanged();

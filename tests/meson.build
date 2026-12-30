@@ -45,6 +45,7 @@ tests_src = [
     'tests/time.cpp',
     'tests/type_name.cpp',
     'tests/util.cpp',
+    'tests/utf_offset_map.cpp',
     'tests/uuencode.cpp',
     'tests/vfr.cpp',
     'tests/word_split.cpp',

@@ -10,7 +10,7 @@ if system == 'windows'
     assert(meson.get_compiler('c').get_argument_syntax() == 'msvc', 'scuisei currently requires MSVC on Windows')
     rust_target = rust_arch + '-pc-windows-msvc'
     output = 'aegisub_scuisei.lib'
-    foreach lib : ['ws2_32', 'userenv', 'bcrypt', 'ntdll', 'advapi32', 'dbghelp']
+    foreach lib : ['ws2_32', 'userenv', 'bcrypt', 'ntdll', 'advapi32', 'dbghelp', 'synchronization']
         native_deps += meson.get_compiler('c').find_library(lib)
     endforeach
 elif system == 'darwin'

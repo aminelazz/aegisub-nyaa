@@ -41,10 +41,10 @@ jobs:
         with:
           arch: x64
 
-      - name: Add Git usr/bin to PATH (for sed / LuaJIT)
+      - name: Append Git usr/bin to PATH (for sed / LuaJIT without shadowing MSVC link.exe)
         shell: pwsh
         run: |
-          'C:\Program Files\Git\usr\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "PATH=$($env:PATH);C:\Program Files\Git\usr\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -84,6 +84,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $linkPath = (Get-Command link.exe).Source
+          Write-Host "Using link.exe: $linkPath"
+          if ($linkPath -like '*\Git\usr\bin\*') {
+            throw "GNU link.exe is shadowing MSVC link.exe: $linkPath"
+          }
+          Write-Host "Using sed.exe: $((Get-Command sed.exe).Source)"
           $prefix = Join-Path $PWD 'portable'
           $mesonArgs = @(
             "--prefix=$prefix",

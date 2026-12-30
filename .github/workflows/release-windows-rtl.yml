@@ -135,7 +135,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          meson install -C build --no-rebuild
+          meson install -C build --no-rebuild --skip-subprojects
           if ($LASTEXITCODE -ne 0) { throw "meson install failed with exit code $LASTEXITCODE" }
 
           $prefix = Join-Path $PWD 'portable'
